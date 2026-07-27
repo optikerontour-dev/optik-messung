@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Mess-Assistent mit Kreditkarte</title>
+    <style>
+        body { font-family: sans-serif; margin: 15px; background: #f4f6f8; color: #333; }
+        h2 { text-align: center; color: #0056b3; }
+        .box { background: white; padding: 15px; border-radius: 10px; margin-bottom: 15px; box-shadow: 0 2px 5px rgba(0,0,0,0.1); }
+        label { font-weight: bold; display: block; margin-top: 10px; font-size: 14px; }
+        input[type="number"], input[type="file"], select { width: 100%; padding: 10px; margin-top: 5px; box-sizing: border-box; border: 1px solid #ccc; border-radius: 5px; }
+        .canvas-container { text-align: center; background: #222; border-radius: 8px; overflow: hidden; }
+        canvas { max-width: 100%; height: auto; display: block; margin: 0 auto; }
+        .result { background: #e2f0d9; border: 2px solid #385723; padding: 15px; border-radius: 10px; text-align: center; margin-top: 15px; }
+        .result-val { font-size: 22px; font-weight: bold; color: #385723; }
+        input[type="range"] { width: 100%; margin: 5px 0 15px 0; }
+        hr { border: 0; border-top: 1px solid #ddd; margin: 15px 0; }
+    </style>
+</head>
+<body>
+
+    <h2>Digitaler Mess-Assistent (Karten-Edition)</h2>
+
+    <div class="box">
+        <label>1. Foto wählen:</label>
+        <input type="file" id="imageLoader" accept="image/*">
+        
+        <label>2. Kreditkarten-Ausrichtung:</label>
+        <select id="cardOrientation">
+            <option value="horizontal">Querformat (Breite = 85.6 mm)</option>
+            <option value="vertical">Hochformat (Höhe = 85.6 mm)</option>
+        </select>
+    </div>
+
+    <div class="canvas-container">
+        <canvas id="imageCanvas"></canvas>
+    </div>
+
+    <div class="box">
+        <h3 style="margin-top:0; color:#0056b3;">Kreditkarte markieren (Referenz)</h3>
+        <label style="color: blue;">🔵 Karten-Linie OBEN / LINKS:</label>
+        <input type="range" id="refTop" min="0" max="100" value="10">
+        
+        <label style="color: blue;">🔵 Karten-Linie UNTEN / RECHTS:</label>
+        <input type="range" id="refBottom" min="0" max="100" value="30">
+
+        <hr>
+
+        <h3 style="margin-top:0; color:#0056b3;">Höhen (NTH)</h3>
+        <label style="color: red;">🔴 Unterer Glasrand / Nut (Y):</label>
+        <input type="range" id="glassBottom" min="0" max="100" value="60">
+        
+        <label style="color: green;">🟢 Pupillenmitte Höhe (Y):</label>
+        <input type="range" id="pupilY" min="0" max="100" value="45">
+
+        <hr>
+        
+        <h3 style="margin-top:0; color:#0056b3;">Breiten (PD)</h3>
+        <label style="color: purple;">🟣 Nasenmitte / Symmetrie (X):</label>
+        <input type="range" id="noseX" min="0" max="100" value="50">
+        
+        <label style="color: orange;">🟠 Pupille Rechts (X):</label>
+        <input type="range" id="pupilRightX" min="0" max="100" value="30">
+
+        <label style="color: darkcyan;">🟤 Pupille Links (X):</label>
+        <input type="range" id="pupilLeftX" min="0" max="100" value="70">
+    </div>
+
+    <div class="result">
+        <div>Errechnete Werte:</div>
+        <div class="result-val" id="resultHeight">NTH: 0.00 mm</div>
+        <div class="result-val" id="resultPD" style="font-size: 18px; margin-top: 5px; color: #274e13;">PD R: 0.0 mm | PD L: 0.0 mm (Gesamt: 0.0 mm)</div>
+    </div>
+
+    <script>
+        const imageLoader = document.getElementById('imageLoader');
+        const canvas = document.getElementById('imageCanvas');
+        const ctx = canvas.getContext('2d');
+        let img = new Image();
+        let imgLoaded = false;
+        
+        let pos = { refTop: 10, refBottom: 30, glassBottom: 60, pupilY: 45, noseX: 50, pupilRightX: 30, pupilLeftX: 70 };
+
+        imageLoader.addEventListener('change', handleImage, false);
+        document.getElementById('cardOrientation').addEventListener('change', () => { draw(); });
+
+        function handleImage(e) {
+            const reader = new FileReader();
+            reader.onload = function(event) {
+                img.onload = function() {
+                    const maxDim = 800;
+                    let scale = Math.min(maxDim / img.width, maxDim / img.height, 1);
+                    canvas.width = img.width * scale;
+                    canvas.height = img.height * scale;
+                    
+                    document.querySelectorAll('input[type=range]').forEach(slider => {
+                        if(slider.id.endsWith('X')) slider.max = canvas.width;
+                        else slider.max = canvas.height;
+                    });
+                    
+                    document.getElementById('refTop').value = canvas.height * 0.1;
+                    document.getElementById('refBottom').value = canvas.height * 0.3;
+                    document.getElementById('pupilY').value = canvas.height * 0.45;
+                    document.getElementById('glassBottom').value = canvas.height * 0.55;
+                    
+                    document.getElementById('noseX').value = canvas.width * 0.5;
+                    document.getElementById('pupilRightX').value = canvas.width * 0.38;
+                    document.getElementById('pupilLeftX').value = canvas.width * 0.62;
+
+                    imgLoaded = true;
+                    updateValues();
+                    draw();
+                }
+                img.src = event.target.result;
+            }
+            reader.readAsDataURL(e.target.files[0]);
+        }
+
+        const allSliders = ['refTop', 'refBottom', 'glassBottom', 'pupilY', 'noseX', 'pupilRightX', 'pupilLeftX'];
+        allSliders.forEach(id => {
+            document.getElementById(id).addEventListener('input', () => {
+                updateValues();
+                draw();
+            });
+        });
+
+        function updateValues() {
+            pos.refTop = parseFloat(document.getElementById('refTop').value);
+            pos.refBottom = parseFloat(document.getElementById('refBottom').value);
+            pos.glassBottom = parseFloat(document.getElementById('glassBottom').value);
+            pos.pupilY = parseFloat(document.getElementById('pupilY').value);
+            pos.noseX = parseFloat(document.getElementById('noseX').value);
+            pos.pupilRightX = parseFloat(document.getElementById('pupilRightX').value);
+            pos.pupilLeftX = parseFloat(document.getElementById('pupilLeftX').value);
+        }
+
+        function draw() {
+            if (!imgLoaded) return;
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+            
+            drawHLine(pos.refTop, 'blue');
+            drawHLine(pos.refBottom, 'blue');
+            drawHLine(pos.glassBottom, 'red');
+            drawHLine(pos.pupilY, 'green');
+
+            drawVLine(pos.noseX, 'purple');
+            drawVLine(pos.pupilRightX, 'orange');
+            drawVLine(pos.pupilLeftX, 'darkcyan');
+            
+            calculateMetrics();
+        }
+
+        function drawHLine(y, color) {
+            ctx.strokeStyle = color; ctx.lineWidth = 2;
+            ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(canvas.width, y); ctx.stroke();
+        }
+
+        function drawVLine(x, color) {
+            ctx.strokeStyle = color; ctx.lineWidth = 2;
+            ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, canvas.height); ctx.stroke();
+        }
+
+        function calculateMetrics() {
+            const refPixels = Math.abs(pos.refBottom - pos.refTop);
+            
+            // Fester ISO-Standard für Kredit-/EC-Karten
+            const orientation = document.getElementById('cardOrientation').value;
+            const refMm = (orientation === 'horizontal') ? 85.6 : 53.98;
+            
+            if (refPixels <= 0) return;
+            
+            const pixelPerMm = refPixels / refMm;
+            
+            // NTH
+            const heightPixels = Math.abs(pos.glassBottom - pos.pupilY);
+            const heightMm = heightPixels / pixelPerMm;
+            document.getElementById('resultHeight').innerText = "NTH: " + heightMm.toFixed(2) + " mm";
+
+            // PD
+            const pdRightPx = Math.abs(pos.noseX - pos.pupilRightX);
+            const pdLeftPx = Math.abs(pos.noseX - pos.pupilLeftX);
+            
+            const pdRightMm = pdRightPx / pixelPerMm;
+            const pdLeftMm = pdLeftPx / pixelPerMm;
+            const pdTotal = pdRightMm + pdLeftMm;
+
+            document.getElementById('resultPD').innerText = 
+                `PD R: ${pdRightMm.toFixed(1)} mm | PD L: ${pdLeftMm.toFixed(1)} mm (Gesamt: ${pdTotal.toFixed(1)} mm)`;
+        }
+    </script>
+</body>
+</html>
